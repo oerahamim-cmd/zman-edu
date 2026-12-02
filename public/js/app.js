@@ -1796,6 +1796,10 @@ function diveSlider({ value, onChange }) {
 
 /* ---------- המבט השבועי: שאלה אחת למסך ---------- */
 const STEPS = ['axis', 'kind', 'depth', 'talk', 'feel'];
+// "עם מי?": ראשי תיבות לבחירת המחנך/ת, נשמרים רק במכשיר הזה (לא עולים לשרת), לפי שבוע ומספר שיחה
+const WHO_KEY = 'zmw.who';
+const whoOf = (uid, week) => { try { const a = JSON.parse(lsGet(`${WHO_KEY}.${uid}.${week}`) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const whoSave = (uid, week, convs) => { const a = convs.map((c) => (c.who || '').trim().slice(0, 5)); if (a.some(Boolean)) lsSet(`${WHO_KEY}.${uid}.${week}`, JSON.stringify(a)); else lsDel(`${WHO_KEY}.${uid}.${week}`); };
 function eduWeek(week, opts = {}) {
   const practice = !!opts.practice;
   if (!practice && beforeStart()) return h('section', { class: 'frame' }, h('h2', null, `המבט הראשון נפתח ביום ראשון, ${startLabel()}`), h('p', { class: 'muted' }, 'בינתיים אפשר לתרגל מבט שלא נשמר.'),
@@ -1805,7 +1809,7 @@ function eduWeek(week, opts = {}) {
   // טיוטה של מבט שעוד לא נשלח נשמרת רק במכשיר הזה, ונמחקת כשהמבט נשלח
   const dkey = `${DRAFT_KEY}.${e.id}.${week}`;
   const saved = practice ? null : (() => { try { return JSON.parse(lsGet(dkey) || 'null'); } catch { return null; } })();
-  const draft = JSON.parse(JSON.stringify(saved && Array.isArray(saved.convs) ? saved : existing && !practice ? { convs: existing.convs.map((c) => ({ ...c, legacy: c.depth == null && c.talkPct == null })), noneReason: existing.noneReason || '' } : { convs: [], noneReason: '' }));
+  const draft = JSON.parse(JSON.stringify(saved && Array.isArray(saved.convs) ? saved : existing && !practice ? { convs: existing.convs.map((c, i) => ({ ...c, who: whoOf(e.id, week)[i] || '', legacy: c.depth == null && c.talkPct == null })), noneReason: existing.noneReason || '' } : { convs: [], noneReason: '' }));
   draft.convs.forEach((c) => {
     if (!Array.isArray(c.axes)) c.axes = c.axis ? [c.axis] : [];
     if (!Array.isArray(c.kinds)) c.kinds = c.kind ? [c.kind] : [];
@@ -1901,7 +1905,12 @@ function eduWeek(week, opts = {}) {
     const c = cur();
     if (s === 'axis') {
       const [inp, warn] = otherInput(c.axisOther, 'על מה עוד דיברתם? כמה מילים', (v) => { c.axisOther = v; touch(); });
-      return q(convKick(), 'על מה דיברתם?', 'אפשר לבחור יותר מאחד',
+      // עם מי? ראשי תיבות בלבד, לא חובה. שם מלא לא נכנס (עד 5 תווים, ואזהרה כשנראה כמו שם)
+      const whoWarn = h('span', { class: 'whowarn', hidden: true }, 'רק ראשי תיבות, בלי שם מלא');
+      const whoIn = h('input', { class: 'whoin', value: c.who || '', maxlength: '5', placeholder: 'למשל נ.כ.', 'aria-label': 'עם מי? ראשי תיבות בלבד, לא חובה', autocomplete: 'off',
+        oninput: (ev) => { c.who = ev.target.value; touch(); whoWarn.hidden = !/[א-ת]{3,}/.test(c.who); } });
+      const whoRow = h('div', { class: 'whorow' }, h('label', { class: 'whol' }, 'עם מי?'), whoIn, h('span', { class: 'whoopt' }, 'למעקב שלך, לא חובה. רק ראשי תיבות, ונשאר רק בטלפון.'), whoWarn);
+      return q(convKick(), 'על מה דיברתם?', 'אפשר לבחור יותר מאחד', whoRow,
         h('div', { class: 'qtiles' }, AXES.map((a) => tile(c.axes.includes(a.v), h('span', { class: 'tic', style: `background:${AXIS_LOOK[a.v].c}` }, ic(AXIS_LOOK[a.v].i, { size: 30, tone: 'white' })), a.v === 'other' ? 'משהו אחר' : a.t, () => {
           c.axes = c.axes.includes(a.v) ? c.axes.filter((x) => x !== a.v) : [...c.axes, a.v]; touch(); paint(); if (a.v === 'other' && c.axes.includes('other')) root.querySelector('.othin')?.focus();
         }))),
@@ -1943,7 +1952,7 @@ function eduWeek(week, opts = {}) {
     if (s === 'saved') {
       const left = draft.convs.length - F.ci;
       return h('div', { class: 'qwrap saved' }, h('div', { class: 'badge' }, ic('check', { size: 54, tone: 'white' })), h('h2', { class: 'qt' }, `שיחה ${F.ci} נשמרה`), h('p', { class: 'qs' }, left === 1 ? 'נשארה עוד שיחה אחת' : `נשארו עוד ${left}`),
-        h('button', { class: 'cta violet', type: 'button', onclick: () => { const src = draft.convs[F.ci - 1]; for (let k = F.ci; k < draft.convs.length; k++) draft.convs[k] = { ...JSON.parse(JSON.stringify(src)), note: '' }; touch(); submit(); } }, 'השיחות הבאות דומות לקודמת · שמירה ושליחה'),
+        h('button', { class: 'cta violet', type: 'button', onclick: () => { const src = draft.convs[F.ci - 1]; for (let k = F.ci; k < draft.convs.length; k++) draft.convs[k] = { ...JSON.parse(JSON.stringify(src)), note: '', who: '' }; touch(); submit(); } }, 'השיחות הבאות דומות לקודמת · שמירה ושליחה'),
         h('button', { class: 'cta', type: 'button', onclick: () => go2('axis') }, `לשאלות על שיחה ${F.ci + 1}`),
         F.err ? h('p', { class: 'err', role: 'alert' }, F.err) : null);
     }
@@ -1970,9 +1979,10 @@ function eduWeek(week, opts = {}) {
       if (practice) { F.step = 'done'; paint(); window.scrollTo(0, 0); celebrate(Math.max(2, Math.min(draft.convs.length + 1, 5))); return; }
       F.sending = true; F.err = ''; upd();
       try {
-        const res = await api('PUT', `/api/me/reports/${week}`, { convs: draft.convs.map(({ legacy, ...c }) => c), noneReason: draft.convs.length ? '' : draft.noneReason });
+        const res = await api('PUT', `/api/me/reports/${week}`, { convs: draft.convs.map(({ legacy, who, ...c }) => c), noneReason: draft.convs.length ? '' : draft.noneReason });
         const i = myReports.findIndex((r) => r.week === week);
         if (i >= 0) myReports[i] = res.report; else myReports.push(res.report);
+        whoSave(e.id, week, draft.convs);
         lsDel(dkey); clearTimeout(t); t = null;
         F.sending = false; F.step = 'done'; paint(); window.scrollTo(0, 0);
         celebrate(Math.max(2, Math.min(res.report.convs.length + 1, 5)));
