@@ -166,6 +166,8 @@ async function init() {
       push INTEGER NOT NULL DEFAULT 0, mail INTEGER NOT NULL DEFAULT 0, email TEXT, skip_week TEXT, last_sent TEXT, updated_at TEXT NOT NULL)`);
     // דקות בתוך השעה (למשל 10:15, כשההפסקה בעשר ורבע)
     await run('ALTER TABLE reminders ADD COLUMN IF NOT EXISTS minute INTEGER NOT NULL DEFAULT 0');
+    // מחנך/ת שהוא/היא גם מוביל/ה באותו בית ספר: שני החשבונות מחוברים (מנהלת התכנית מחברת), ואפשר לעבור ביניהם בלי קוד נוסף
+    await run('ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_id INTEGER');
     // מנוי להתראות בטלפון: הכתובת והמפתחות שהדפדפן נותן. בלי שום תוכן אחר.
     await run(`CREATE TABLE IF NOT EXISTS push_subscriptions (
       id ${ID}, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

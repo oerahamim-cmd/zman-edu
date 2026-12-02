@@ -211,6 +211,11 @@ const qs = (o) => { const p = Object.entries(o).filter(([, v]) => v !== null && 
 
 async function loadMe() { myReports = (await api('GET', '/api/me')).reports; }
 async function enter(user) { session = user; myReports = []; if (user.role === 'educator') await loadMe(); }
+// מחנך/ת שהוא/היא גם מוביל/ה: מעבר בין שני המסכים בלי קוד נוסף (החשבונות מחוברים על ידי מנהלת התכנית)
+async function switchRole() {
+  try { const r = await api('POST', '/api/me/switch'); await enter(r.user); go(r.user.role === 'lead' ? '/lead' : '/'); render(); } catch (ex) { toast(ex.message || 'המעבר לא הצליח'); }
+}
+const switchBtn = (to) => h('button', { class: 'swrole', onclick: switchRole }, ic(to === 'lead' ? 'school' : 'calendar', { size: 20 }), h('span', null, to === 'lead' ? 'מעבר למסך ההובלה של בית הספר' : 'מעבר למבט השבועי שלי'), h('b', { 'aria-hidden': 'true' }, '←'));
 async function logout() { try { await api('POST', '/api/auth/logout'); } catch { /* גם אם השרת לא ענה, מנקים את המסך */ } session = null; myReports = []; go('/'); }
 
 // תצוגה שנטענת מהשרת: מציגה "טוענים…", ואז את התוכן. אם בזמן הטעינה עברו למסך אחר, התשובה נזרקת.
@@ -1238,6 +1243,7 @@ function viewLead(p) {
     const head = h('section', { class: 'frame' },
       h('div', { class: 'row between' }, h('div', { class: 'row' }, ic('school', { size: 30 }), h('h2', null, 'מובילה זמן לחינוך')), h('span', { class: 'tag' }, 'רק בית הספר שלך')),
       h('p', { class: 'muted' }, `${l.name} · ${l.schoolName}`),
+      l.alsoRole === 'educator' ? switchBtn('educator') : null,
       h('p', { class: 'small muted' }, names ? 'רואים את הנתונים של בית הספר שלך בלבד, כולל שמות המחנכות וההערות החופשיות.' : 'רואים נתונים מצטברים של בית הספר שלך בלבד: בלי שמות מחנכות ובלי הערות חופשיות. ערכים קטנים מ-5 מוסתרים.'),
       tabs.length ? h('div', { class: 'nav' }, tabs.map(([to, tx]) => { const path = '/lead' + (to ? '/' + to : ''); const act = to === '' ? sub === '' : sub === to || sub.startsWith(to + '/'); return h('a', { href: '#' + path, 'aria-current': act ? 'page' : null, onclick: (e) => { e.preventDefault(); go(path); } }, tx); })) : null);
     let body, m;
@@ -1401,11 +1407,14 @@ function adminLeads() {
           s.leads.length ? s.leads.map((l) => {
             const host = h('div', { class: 'stack' });
             const nameIn = h('input', { class: 'input', value: l.name, 'aria-label': `שם המובילה ב${s.name}`, style: 'max-width:260px' });
-            return h('div', { class: 'well stack' }, h('div', { class: 'row between' }, h('b', null, l.name), l.hasCode ? h('span', { class: 'tag lead' }, 'יש קוד') : h('span', { class: 'tag todo' }, 'ממתינה לקוד')),
+            return h('div', { class: 'well stack' }, h('div', { class: 'row between' }, h('b', null, l.name), h('div', { class: 'row' }, l.alsoEducator ? h('span', { class: 'tag' }, 'גם מחנך/ת') : null, l.hasCode ? h('span', { class: 'tag lead' }, 'יש קוד') : h('span', { class: 'tag todo' }, 'ממתינה לקוד'))),
               h('div', { class: 'row' }, nameIn,
                 h('button', { class: 'btn soft sm', onclick: () => act(() => api('PUT', `/api/admin/leads/${l.id}`, { name: nameIn.value }), 'השם נשמר') }, 'שמירת שם'),
                 h('button', { class: 'btn soft sm', onclick: () => confirmInline(host, `לאפס את הקוד של ${l.name}? תיבחר קוד חדש בהרשמה מחדש עם קוד ההצטרפות של המובילות.`, 'איפוס קוד', () => act(() => api('POST', `/api/admin/leads/${l.id}/reset-code`), 'הקוד אופס')) }, 'איפוס קוד'),
-                h('button', { class: 'btn soft sm', onclick: () => confirmInline(host, `להסיר את ${l.name} מרשימת המובילות?`, 'הסרה', () => act(() => api('POST', `/api/admin/leads/${l.id}/remove`), 'המובילה הוסרה')) }, 'הסרה')), host);
+                h('button', { class: 'btn soft sm', onclick: () => confirmInline(host, `להסיר את ${l.name} מרשימת המובילות?`, 'הסרה', () => act(() => api('POST', `/api/admin/leads/${l.id}/remove`), 'המובילה הוסרה')) }, 'הסרה'),
+                l.alsoEducator
+                  ? h('button', { class: 'btn soft sm', onclick: () => confirmInline(host, `לנתק את חשבון ההובלה של ${l.name} מחשבון המחנך/ת? המבטים השבועיים נשמרים, אבל המעבר בין המסכים ייעלם, וכל חשבון ייכנס עם הקוד שלו.`, 'ניתוק', () => act(() => api('POST', `/api/admin/leads/${l.id}/unlink`), 'החשבונות נותקו')) }, 'ניתוק מחשבון המחנך/ת')
+                  : h('button', { class: 'btn soft sm', onclick: () => confirmInline(host, `${l.name} גם מחנך/ת ב${s.name}? החשבונות יחוברו: עם אותו קוד אישי נכנסים לשני המסכים, ויש כפתור מעבר ביניהם. אם עוד אין חשבון מחנך/ת בשם הזה, הוא נוצר עכשיו.`, 'חיבור', () => act(() => api('POST', `/api/admin/leads/${l.id}/link-educator`), 'החשבונות חוברו')) }, 'גם מחנך/ת בבית הספר')), host);
           }) : h('p', { class: 'muted' }, 'טרם נרשמה מובילה. היא נרשמת בעצמה עם קוד ההצטרפות של המובילות.'))));
     });
     out.push(h('p', { class: 'small muted', style: 'max-width:62ch' }, 'אחרי שהמובילה נרשמה כדאי להחליף את קוד ההצטרפות שלה, כדי שלא תוכל להירשם מי שאינה המובילה.'));
@@ -1632,7 +1641,7 @@ function eduHome() {
   const top = h('div', { class: 'etop' }, h('div', null, h('div', { class: 'hello' }, `שלום ${firstName(e.name)}`), h('div', { class: 'small muted' }, e.schoolName)),
     h('a', { class: 'avatar', href: '#/me', 'aria-label': 'השבועות והחשבון שלי', onclick: (ev) => { ev.preventDefault(); go('/me'); } }, firstName(e.name).slice(0, 1)));
   const tg = togetherBox(h('div'));
-  const root = h('div', { class: 'ehome' }, top, hero, remChip(), journey, klass, tools, tg, privacy);
+  const root = h('div', { class: 'ehome' }, top, e.alsoRole === 'lead' ? switchBtn('lead') : null, hero, remChip(), journey, klass, tools, tg, privacy);
   if (justRegistered) { justRegistered = false; toast('הקוד נשמר. בפעם הבאה נכנסים עם בית ספר, שם והקוד.'); }
   if (!lsGet(TOUR_KEY + '.' + e.id)) setTimeout(() => { if (document.body.contains(root)) homeTour(); }, 900);
   else if (trainingDue(e.id)) setTimeout(() => { if (document.body.contains(root)) trainingPopup(e.id); }, 700);

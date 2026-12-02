@@ -17,12 +17,14 @@ const toId = (v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) th
 const schoolBySlug = async (slug) => (await db.get('SELECT * FROM schools WHERE slug = ?', [str(slug, 60)])) || null;
 const managerExists = async () => !!(await db.get("SELECT 1 AS x FROM users WHERE role = 'manager'"));
 
-const publicUser = (u) => ({ role: u.role, id: u.id, name: u.name, schoolSlug: u.school_slug || null, schoolName: u.school_name || null, joinedWeek: u.joined_week });
+const publicUser = (u) => ({ role: u.role, id: u.id, name: u.name, schoolSlug: u.school_slug || null, schoolName: u.school_name || null, joinedWeek: u.joined_week, alsoRole: u.linked_role || null });
 
 async function sessionUserById(id) {
   return db.get(
-    `SELECT u.id, u.role, u.name, u.email, u.school_id, u.joined_week, sc.slug AS school_slug, sc.name AS school_name
-       FROM users u LEFT JOIN schools sc ON sc.id = u.school_id WHERE u.id = ?`, [id]);
+    `SELECT u.id, u.role, u.name, u.email, u.school_id, u.joined_week, sc.slug AS school_slug, sc.name AS school_name, lk.id AS linked_id, lk.role AS linked_role
+       FROM users u LEFT JOIN schools sc ON sc.id = u.school_id
+  LEFT JOIN users lk ON lk.id = u.linked_id AND lk.linked_id = u.id AND lk.active = 1 AND lk.school_id = u.school_id
+      WHERE u.id = ?`, [id]);
 }
 
 async function startSession(ctx, userId, remember) {
@@ -69,8 +71,13 @@ async function registerPerson(ctx, role) {
   const ipKey = `ip:${ctx.ip}`, codeKey = `code:${ctx.ip}`;
   const wait = Math.max(await auth.blockedMinutes(ipKey), await auth.blockedMinutes(codeKey));
   if (wait) throw TOO_MANY(wait);
+  const prior = await db.get(`SELECT u.linked_id, lk.secret_hash AS lk_hash FROM users u
+      JOIN users lk ON lk.id = u.linked_id AND lk.linked_id = u.id AND lk.active = 1
+     WHERE u.school_id = ? AND u.role = ? AND u.name_key = ?`, [school.id, role, key]);
+  // חשבון שמחובר גם למסך המוביל/ה: נכנסים עם הקוד שכבר יש. רק אם שני הקודים אופסו בוחרים קוד חדש, ואז צריך את קוד ההצטרפות של המובילים.
+  if (prior && prior.lk_hash) throw new HttpError(409, 'החשבון הזה מחובר גם למסך המוביל/ה. אפשר להיכנס ב"כבר יש לי קוד" עם הקוד האישי הקיים.', 'exists');
   // קוד ההצטרפות של בית הספר (נפרד למחנכות ולמובילה) הוא מה שמונע מאדם זר להירשם
-  const expected = role === 'lead' ? school.lead_code : school.educator_code;
+  const expected = role === 'lead' || prior ? school.lead_code : school.educator_code;
   if (!auth.safeEqual(normalizeCode(ctx.body.joinCode), normalizeCode(expected))) {
     await auth.failed(codeKey);
     throw new HttpError(403, 'קוד ההצטרפות לא נכון. את הקוד של בית הספר מקבלים ממנהלת התכנית.', 'bad_join_code');
@@ -103,9 +110,16 @@ async function loginPerson(ctx, role) {
   // הניסיון נספר לפני הבדיקה, כך שגם ניסיונות מקבילים נחסמים
   const wait = Math.max(await auth.hit(acctKey), await auth.blockedMinutes(ipKey));
   if (wait) throw TOO_MANY(wait);
-  const u = await db.get('SELECT id, secret_hash, active FROM users WHERE school_id = ? AND role = ? AND name_key = ?', [school.id, role, key]);
+  const u = await db.get(`SELECT u.id, u.secret_hash, u.active, lk.secret_hash AS lk_hash FROM users u
+  LEFT JOIN users lk ON lk.id = u.linked_id AND lk.linked_id = u.id AND lk.active = 1 AND lk.school_id = u.school_id
+      WHERE u.school_id = ? AND u.role = ? AND u.name_key = ?`, [school.id, role, key]);
+  // בחשבונות מחוברים (מחנך/ת שהוא/היא גם מוביל/ה) כל אחד משני הקודים האישיים פותח את שני המסכים
   let ok = false;
-  if (u && u.active && u.secret_hash) ok = await auth.verifySecret(str(ctx.body.code, 20), u.secret_hash); else await auth.burn();
+  const code = str(ctx.body.code, 20);
+  if (u && u.active && (u.secret_hash || u.lk_hash)) {
+    ok = !!u.secret_hash && await auth.verifySecret(code, u.secret_hash);
+    if (!ok && u.lk_hash) ok = await auth.verifySecret(code, u.lk_hash);
+  } else await auth.burn();
   if (!ok) {
     await auth.failed(ipKey);
     throw new HttpError(401, 'השם או הקוד לא תואמים. אם הקוד אופס, אפשר לבחור "פעם ראשונה כאן" ולבחור קוד חדש.', 'bad_login');
@@ -188,6 +202,14 @@ route('POST', '/api/me/code', ['educator', 'lead'], async (ctx) => {
   await db.run('UPDATE users SET secret_hash = ? WHERE id = ?', [await auth.hashSecret(ctx.body.next), ctx.user.id]);
   await auth.clear(acctKey);
   await auth.destroyUserSessions(ctx.user.id, ctx.sessionToken);
+});
+
+// מעבר בין מסך המחנך/ת למסך המוביל/ה, לחשבון המחובר באותו בית ספר, בלי קוד נוסף
+route('POST', '/api/me/switch', ['educator', 'lead'], async (ctx) => {
+  if (!ctx.user.linked_id) throw new HttpError(404, 'לא נמצא.');
+  await auth.destroySession(ctx.sessionToken);
+  await audit(ctx.user, 'switch_role', ctx.user.linked_role);
+  return startSession(ctx, ctx.user.linked_id, ctx.user.remember);
 });
 
 route('POST', '/api/me/password', ['manager'], async (ctx) => {
@@ -337,14 +359,16 @@ staffRoutes('/api/lead', ['lead']);
 // ====================== מנהלת התכנית בלבד ======================
 route('GET', '/api/admin/leads', ['manager'], async () => {
   const schools = await db.all('SELECT id, slug, name, educator_code, lead_code FROM schools ORDER BY sort_order');
-  const leads = await db.all("SELECT id, school_id, name, (secret_hash IS NOT NULL) AS has_code, last_login_at FROM users WHERE role = 'lead' AND active = 1 ORDER BY name");
+  const leads = await db.all(`SELECT u.id, u.school_id, u.name, (u.secret_hash IS NOT NULL) AS has_code, u.last_login_at, (lk.id IS NOT NULL) AS also_educator
+       FROM users u LEFT JOIN users lk ON lk.id = u.linked_id AND lk.linked_id = u.id AND lk.active = 1
+      WHERE u.role = 'lead' AND u.active = 1 ORDER BY u.name`);
   const counts = await db.all("SELECT school_id, COUNT(*)::int AS n FROM users WHERE role = 'educator' AND active = 1 GROUP BY school_id");
   return {
     leadSeesNames: await leadSeesNames(),
     schools: schools.map((s) => ({
       slug: s.slug, name: s.name, educatorCode: s.educator_code, leadCode: s.lead_code,
       educators: (counts.find((c) => c.school_id === s.id) || { n: 0 }).n,
-      leads: leads.filter((l) => l.school_id === s.id).map((l) => ({ id: l.id, name: l.name, hasCode: !!l.has_code, lastLoginAt: l.last_login_at })),
+      leads: leads.filter((l) => l.school_id === s.id).map((l) => ({ id: l.id, name: l.name, hasCode: !!l.has_code, lastLoginAt: l.last_login_at, alsoEducator: !!l.also_educator })),
     })),
   };
 });
@@ -390,6 +414,7 @@ route('POST', '/api/admin/educators/:id/remove', ['manager'], async (ctx) => {
   await db.run('DELETE FROM reminders WHERE user_id = ?', [u.id]);
   await db.run('DELETE FROM push_subscriptions WHERE user_id = ?', [u.id]);
   await auth.destroyUserSessions(u.id);
+  await db.run('UPDATE users SET linked_id = NULL WHERE id = ? OR linked_id = ?', [u.id, u.id]);
   await audit(ctx.user, 'remove_educator', u.id);
 });
 route('POST', '/api/admin/leads/:id/reset-code', ['manager'], async (ctx) => {
@@ -406,8 +431,32 @@ route('POST', '/api/admin/leads/:id/remove', ['manager'], async (ctx) => {
   await db.run('DELETE FROM reminders WHERE user_id = ?', [u.id]);
   await db.run('DELETE FROM push_subscriptions WHERE user_id = ?', [u.id]);
   await auth.destroyUserSessions(u.id);
+  await db.run('UPDATE users SET linked_id = NULL WHERE id = ? OR linked_id = ?', [u.id, u.id]);
   await audit(ctx.user, 'remove_lead', u.id);
 });
+// מוביל/ה שהוא/היא גם מחנך/ת באותו בית ספר: מחברים לחשבון המחנך/ת באותו שם (ואם אין, יוצרים אותו בלי קוד משלו)
+route('POST', '/api/admin/leads/:id/link-educator', ['manager'], async (ctx) => {
+  const lead = await db.get("SELECT id, school_id, name, name_key FROM users WHERE id = ? AND role = 'lead' AND active = 1", [toId(ctx.params.id)]);
+  if (!lead) throw new HttpError(404, 'לא נמצא.');
+  let edu = await db.get("SELECT id, active, linked_id FROM users WHERE school_id = ? AND role = 'educator' AND name_key = ?", [lead.school_id, lead.name_key]);
+  if (edu && edu.linked_id && edu.linked_id !== lead.id) throw new HttpError(409, 'חשבון המחנך/ת הזה כבר מחובר לחשבון אחר.');
+  if (!edu) {
+    edu = await db.get("INSERT INTO users (role, school_id, name, name_key, secret_hash, active, created_at, joined_week) VALUES ('educator', ?, ?, ?, NULL, 1, ?, ?) RETURNING id",
+      [lead.school_id, lead.name, lead.name_key, nowIso(), weeks.weekStart(weeks.today())]);
+  }
+  await db.run('UPDATE users SET linked_id = NULL WHERE linked_id IN (?, ?) AND id NOT IN (?, ?)', [lead.id, edu.id, lead.id, edu.id]);
+  await db.run('UPDATE users SET linked_id = ? WHERE id = ?', [edu.id, lead.id]);
+  await db.run('UPDATE users SET linked_id = ? WHERE id = ?', [lead.id, edu.id]);
+  await audit(ctx.user, 'link_lead_educator', `${lead.id}:${edu.id}`);
+  return { linked: true, educatorId: edu.id };
+});
+route('POST', '/api/admin/leads/:id/unlink', ['manager'], async (ctx) => {
+  const lead = await personInManagerScope(ctx.params.id, 'lead');
+  await db.run('UPDATE users SET linked_id = NULL WHERE id = ? OR linked_id = ?', [lead.id, lead.id]);
+  await audit(ctx.user, 'unlink_lead_educator', lead.id);
+  return { linked: false };
+});
+
 route('PUT', '/api/admin/leads/:id', ['manager'], async (ctx) => {
   const u = await personInManagerScope(ctx.params.id, 'lead');
   const name = cleanName(str(ctx.body.name, 80));

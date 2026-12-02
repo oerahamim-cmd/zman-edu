@@ -74,11 +74,12 @@ async function getSessionUser(token) {
   const hash = sha256(token);
   const row = await db.get(
     `SELECT s.created_at AS s_created, s.last_seen_at, s.expires_at, s.remember,
-            u.id, u.role, u.name, u.email, u.school_id, u.active, u.joined_week,
+            u.id, u.role, u.name, u.email, u.school_id, u.active, u.joined_week, lk.id AS linked_id, lk.role AS linked_role,
             sc.name AS school_name, sc.slug AS school_slug
        FROM sessions s
        JOIN users u ON u.id = s.user_id
   LEFT JOIN schools sc ON sc.id = u.school_id
+  LEFT JOIN users lk ON lk.id = u.linked_id AND lk.linked_id = u.id AND lk.active = 1 AND lk.school_id = u.school_id
       WHERE s.token_hash = ?`, [hash]);
   if (!row) return null;
   const now = Date.now();
@@ -95,6 +96,7 @@ async function getSessionUser(token) {
   return {
     id: row.id, role: row.role, name: row.name, email: row.email, school_id: row.school_id,
     school_slug: row.school_slug, school_name: row.school_name, joined_week: row.joined_week, remember: !!row.remember,
+    linked_id: row.linked_id || null, linked_role: row.linked_role || null,
   };
 }
 
