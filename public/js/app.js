@@ -1143,13 +1143,38 @@ function eduMe(e, weeks, done, convs) {
     h('span', { class: 'mebig', 'aria-hidden': 'true' }, firstName(e.name).slice(0, 1)),
     h('h2', null, e.name), h('p', null, e.schoolName),
     h('div', { class: 'mestats' }, stat(`${done}/${weeks.length}`, 'שבועות שנשלחו'), stat(String(convs), 'שיחות אישיות'), stat(String(streak), 'שבועות ברצף')));
-  const row = (w) => {
-    const r = myReport(w), now = w === CUR_WEEK;
-    return h('a', { class: 'wkr' + (now ? ' now' : '') + (r ? ' ok' : ''), href: `#/me/report/${w}`, onclick: (ev) => { ev.preventDefault(); go(`/me/report/${w}`); } },
-      h('span', { class: 'wkdot', 'aria-hidden': 'true' }, r ? ic('check', { size: 36, tone: 'white' }) : String(weekNo(w))),
-      h('span', { class: 'wkl' }, h('b', null, now ? 'השבוע' : `שבוע ${weekNo(w)}`), h('small', null, weekLabel(w))),
-      h('span', { class: 'wkgo' }, r ? (r.convs.length ? nConv(r.convs.length) : 'שבוע בלי שיחות') : now ? 'לספר על השבוע' : 'אפשר להשלים'));
+  const sb = scoreBoard();
+  const pct = sb.next ? Math.round(((sb.pts - sb.prev) / (sb.next - sb.prev)) * 100) : 100;
+  const ptsCard = h('section', { class: 'ypts rise' },
+    h('div', { class: 'ypts-top' }, svgSpan(STAR_SVG, 'ypts-star'), h('div', null, h('b', { class: 'ypts-v num' }, String(sb.pts)), h('span', null, 'נקודות')),
+      h('span', { class: 'ypts-next' }, sb.next ? `עוד ${sb.next - sb.pts} ל-${sb.next}` : 'הגעת לפסגה!')),
+    h('div', { class: 'ypts-bar', role: 'img', 'aria-label': sb.next ? `${sb.pts} מתוך ${sb.next} נקודות` : `${sb.pts} נקודות` }, h('i', { style: `width:${Math.max(4, pct)}%` })),
+    h('p', { class: 'ypts-how' }, `שבוע שנשלח ${plus(PTS.week)} · שבוע ברצף ${plus(PTS.streak)} · חודש מלא ${plus(PTS.month)}`));
+  const tile = (w) => {
+    const r = myReport(w), hol = holidayOf(w), now = w === CUR_WEEK, fut = w > CUR_WEEK;
+    const a = fromYmd(w), b = fromYmd(addDays(w, 6));
+    let cls = 'yct', mid, lab;
+    if (r) { cls += ' ok'; mid = ic('check', { size: 28, tone: 'white' }); lab = plus(sb.per[w]); }
+    else if (hol) { cls += ' hol'; mid = svgSpan(CANDLE_SVG, 'yct-i'); lab = hol.t; }
+    else if (fut) { cls += ' fut'; mid = h('i', { class: 'yct-dot' }); lab = ''; }
+    else if (now) { cls += ' now'; mid = h('b', { class: 'yct-q' }, '?'); lab = 'השבוע'; }
+    else { cls += ' miss'; mid = h('b', { class: 'yct-q' }, plus(PTS.week)); lab = 'להשלים'; }
+    if (now) cls += ' isnow';
+    if (fut && !r) cls += ' fut';
+    const kids = [h('small', { class: 'yct-d', dir: 'ltr' }, `${a.getDate()}–${b.getDate()}`), h('span', { class: 'yct-m' }, mid), h('span', { class: 'yct-l' }, lab)];
+    const label = `שבוע ${weekNo(w)}, ${weekLabel(w)}: ${r ? 'נשלח' : hol ? hol.t : fut ? 'עוד לא הגיע' : now ? 'השבוע, עוד לא נשלח' : 'עוד לא נשלח'}`;
+    return fut ? h('div', { class: cls, 'aria-label': label }, kids)
+      : h('a', { class: cls, href: `#/me/report/${w}`, 'aria-label': label, onclick: (ev) => { ev.preventDefault(); go(`/me/report/${w}`); } }, kids);
   };
+  const months = Object.entries(sb.months).map(([m, ws]) => {
+    const mm = Number(m.slice(5, 7)), future = ws[0] > CUR_WEEK, cur = ws.includes(CUR_WEEK), full = sb.full.includes(m);
+    const count = ws.filter((w) => !holidayOf(w) || myReport(w));
+    return h('section', { class: 'ycm' + (future ? ' future' : '') + (cur ? ' cur' : '') + (full ? ' full' : '') },
+      h('div', { class: 'ych' }, h('b', null, MONTHS[mm - 1]),
+        future ? h('span', { class: 'ycc' }, 'בהמשך') : h('span', { class: 'ycc' }, `${count.filter((w) => myReport(w)).length}/${count.length} שבועות`),
+        full ? h('span', { class: 'yfull' }, svgSpan(STAR_SVG), `חודש מלא ${plus(PTS.month)}`) : null),
+      h('div', { class: 'ycg' }, ws.map(tile)));
+  });
   const setRow = (icon, t, sub, fn, cls = '') => h('button', { class: 'setr ' + cls, type: 'button', onclick: fn }, h('span', { class: 'setl' }, ic(icon, { size: 30, tone: cls === 'out' ? 'purple' : 'blue' })),
     h('span', { class: 'wkl' }, h('b', null, t), sub ? h('small', null, sub) : null));
   const remSub = h('small', null, REM ? remLabel() : '');
@@ -1158,8 +1183,8 @@ function eduMe(e, weeks, done, convs) {
   remRow.querySelector('.wkl').append(remSub);
   return h('div', { class: 'eme' },
     h('div', { class: 'ttop' }, backBtn('/', 'לדף הבית'), h('h2', null, 'השבועות שלי')),
-    hero,
-    h('section', { class: 'esec' }, h('h3', { class: 'sh' }, 'כל השבועות'), h('div', { class: 'wklist' }, weeks.map(row))),
+    hero, ptsCard,
+    h('section', { class: 'esec' }, h('h3', { class: 'sh' }, 'לוח השנה שלי'), h('div', { class: 'ycal' }, months)),
     h('section', { class: 'esec' }, h('h3', { class: 'sh' }, 'החשבון שלי'),
       h('div', { class: 'setlist' }, remRow,
         setRow('lock', 'החלפת הקוד האישי', 'ארבע ספרות. מכשירים אחרים יתנתקו', codeSheet),
@@ -1572,10 +1597,58 @@ const HOME_TOOLS = [
 ];
 const allConvs = () => myReports.flatMap((r) => r.convs);
 const avgTalk = (list) => { const v = list.map((c) => c.talkPct).filter((x) => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+/* ---------- חגים וחופשות: שבוע חג לא נספר כפספוס ולא שובר את הרצף ---------- */
+const HOLIDAYS = { '2026-12-06': { t: 'חנוכה', greet: 'חנוכה שמח וממלא בכוחות!' } };
+const holidayOf = (w) => HOLIDAYS[w] || null;
+const YEAR_END = '2027-06-20'; // סוף שנת הלימודים: עד כאן לוח השנה
 function streakWeeks() {
   let w = myReport(CUR_WEEK) ? CUR_WEEK : addDays(CUR_WEEK, -7), n = 0;
-  while (w >= joinWeek() && myReport(w)) { n++; w = addDays(w, -7); }
+  while (w >= joinWeek() && (myReport(w) || holidayOf(w))) { if (myReport(w)) n++; w = addDays(w, -7); }
   return n;
+}
+/* ---------- נקודות: על שליחת השבוע, לא על מספר השיחות (כדי לא לעודד לנפח) ---------- */
+const PTS = { week: 10, streak: 5, month: 20 };
+const MILESTONES = [50, 100, 150, 200, 300, 400, 500, 650, 800, 1000];
+const plus = (n) => '‎+' + n;
+const monthOf = (w) => addDays(w, 4).slice(0, 7); // שבוע שייך לחודש של יום חמישי שלו
+function scoreBoard() {
+  let pts = 0, run = 0;
+  const per = {}, months = {}, full = [];
+  for (const w of weeksBetween(joinWeek(), CUR_WEEK)) {
+    if (myReport(w)) { run++; per[w] = PTS.week + (run >= 2 ? PTS.streak : 0); pts += per[w]; }
+    else if (!holidayOf(w) && w !== CUR_WEEK) run = 0;
+  }
+  for (const w of weeksBetween(joinWeek(), YEAR_END)) (months[monthOf(w)] = months[monthOf(w)] || []).push(w);
+  for (const [m, ws] of Object.entries(months)) {
+    const need = ws.filter((w) => !holidayOf(w) || myReport(w));
+    if (ws[ws.length - 1] <= CUR_WEEK && need.length && need.every((w) => myReport(w))) { full.push(m); pts += PTS.month; }
+  }
+  const next = MILESTONES.find((x) => x > pts) || null;
+  const prev = [...MILESTONES].reverse().find((x) => x <= pts) || 0;
+  return { pts, per, months, full, next, prev };
+}
+const STAR_SVG = '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z" fill="#ffd23f" stroke="#d99a00" stroke-width="1" stroke-linejoin="round"/></svg>';
+const CANDLE_SVG = '<svg viewBox="0 0 24 24"><rect x="9" y="11" width="6" height="11" rx="2" fill="#0fb4f5"/><path d="M12 10c-3.2-2.4-2.8-5.4 0-8.5 2.8 3.1 3.2 6.1 0 8.5z" fill="#ffb703"/><path d="M12 9c-1.4-1.2-1.2-2.6 0-4 1.2 1.4 1.4 2.8 0 4z" fill="#fff3b0"/></svg>';
+function hanukkahArt() {
+  const cols = ['#fff', '#23d7cd', '#ff9ec4', '#0fb4f5'];
+  const candles = Array.from({ length: 9 }, (_, i) => {
+    const x = 110 + (i - 4) * 22, ht = i === 4 ? 46 : 32, top = 78 - ht;
+    return `<rect x="${x - 5}" y="${top}" width="10" height="${ht}" rx="3" fill="${i === 4 ? '#fff' : cols[i % 4]}"/>` +
+      `<g class="fl" style="animation-delay:${(i * 0.17).toFixed(2)}s"><path d="M${x} ${top - 2}c-6.5-5-5.5-11.5 0-17 5.5 5.5 6.5 12 0 17z" fill="#ffb703"/><path d="M${x} ${top - 3}c-3-2.6-2.6-6 0-9 2.6 3 3 6.4 0 9z" fill="#fff3b0"/></g>`;
+  }).join('');
+  return `<svg viewBox="0 0 320 130" role="img" aria-label="חנוכייה דולקת, סופגנייה מחייכת וסביבון">
+    <g class="spk"><path d="M40 20l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/></g>
+    <g class="spk" style="animation-delay:.7s"><path d="M222 30l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z" fill="#ffd23f"/></g>
+    <g class="spk" style="animation-delay:1.3s"><path d="M300 92l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z" fill="#fff"/></g>
+    ${candles}
+    <rect x="18" y="78" width="184" height="9" rx="4.5" fill="#ffd23f"/>
+    <rect x="104" y="86" width="12" height="26" fill="#ffd23f"/>
+    <rect x="78" y="110" width="64" height="11" rx="5.5" fill="#ffd23f"/>
+    <g class="drd"><rect x="283" y="10" width="4" height="12" rx="2" fill="#fff"/><path d="M273 22h24v18l-12 15-12-15z" fill="#23d7cd"/><text x="285" y="38" text-anchor="middle" font-size="13" font-weight="900" fill="#fff" font-family="Rubik, Arial">נ</text></g>
+    <g class="sfg"><ellipse cx="248" cy="100" rx="40" ry="25" fill="#e9a15a"/><ellipse cx="248" cy="88" rx="33" ry="13" fill="#fff8ef"/><circle cx="248" cy="80" r="7" fill="#e63c5c"/>
+      <circle cx="236" cy="99" r="3.3" fill="#10131f"/><circle cx="260" cy="99" r="3.3" fill="#10131f"/><path d="M241 107q7 7 14 0" stroke="#10131f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <circle cx="227" cy="105" r="4.5" fill="#ff9ec4" opacity=".8"/><circle cx="269" cy="105" r="4.5" fill="#ff9ec4" opacity=".8"/></g>
+  </svg>`;
 }
 let together = null, togetherAt = 0;
 function togetherBox(host) {
@@ -1605,7 +1678,16 @@ function eduHome() {
     return h('div', { class: 'wbar' }, h('i', { style: `height:${Math.max(4, (v / max) * 82)}px;animation-delay:${i * 60}ms` }), h('b', null, String(weekNo(w))));
   }));
   const streak = streakWeeks();
-  const hero = beforeStart() ? h('section', { class: 'ehero rise' }, h('span', { class: 'blob b1' }), h('span', { class: 'blob b2' }),
+  const hol = holidayOf(CUR_WEEK);
+  const hero = !beforeStart() && hol ? h('section', { class: 'ehero rise hanu' }, h('span', { class: 'blob b1' }), h('span', { class: 'blob b2' }),
+    svgSpan(hanukkahArt(), 'hanuart'),
+    h('span', { class: 'eyebrow' }, `שבוע ${weekNo(CUR_WEEK)} · ${hol.t} · חופשה`),
+    h('h2', null, hol.greet),
+    h('p', null, cur ? 'השבוע נכנס לתמונה. שיהיו לך ימים של אור ומנוחה.' : 'השבוע חופשה. אם בכל זאת היו שיחות אישיות, אפשר לספר עליהן. ואם לא, שבוע חג לא נספר כפספוס ולא שובר את הרצף.'),
+    bars,
+    link(`/me/report/${CUR_WEEK}`, cur ? 'לעדכן את השבוע' : 'לספר על השבוע ←', 'cta light'),
+    h('small', null, [streak > 1 ? `${streak} שבועות ברצף · ` : '', h('a', { href: '#/me', onclick: (ev) => { ev.preventDefault(); go('/me'); } }, 'לוח השנה שלי')]))
+  : beforeStart() ? h('section', { class: 'ehero rise' }, h('span', { class: 'blob b1' }), h('span', { class: 'blob b2' }),
     h('span', { class: 'eyebrow' }, `מתחילים ב-${startLabel()}`),
     h('h2', null, `המבט הראשון נפתח ביום ראשון, ${startLabel()}`),
     h('p', null, 'עד אז אפשר להכיר: לתרגל מבט שלא נשמר, למפות את הכיתה ולהציץ בכלים.'),
@@ -1617,13 +1699,14 @@ function eduHome() {
       : 'הצעד הבא: לספר על השיחות האישיות שהיו לך השבוע עם תלמידים. כמה היו, ועל מה דיברתם. כמה נגיעות, בערך שתי דקות.'),
     bars,
     link(`/me/report/${CUR_WEEK}`, cur ? 'לעדכן את השבוע' : 'לספר על השיחות של השבוע ←', 'cta light' + (cur ? '' : ' nudge')),
-    h('small', null, [streak > 1 ? `${streak} שבועות ברצף · ` : '', h('a', { href: '#/me', onclick: (ev) => { ev.preventDefault(); go('/me'); } }, 'כל השבועות שלי')]));
+    h('small', null, [streak > 1 ? `${streak} שבועות ברצף · ` : '', h('a', { href: '#/me', onclick: (ev) => { ev.preventDefault(); go('/me'); } }, 'לוח השנה שלי')]));
   const list = allConvs(), deep = list.filter((c) => c.depth >= 4).length, talk = avgTalk(list);
   const stat = (v, l, c) => h('div', { class: 'stat' }, h('span', { class: 'sdot', style: `background:${c}` }), h('span', { class: 'sv num' }, v), h('span', { class: 'sl' }, l));
   const kids = map.students.length, waiting = map.students.filter((s) => !talksOf(s)).length;
   const journey = h('section', { class: 'esec rise' }, h('h3', { class: 'sh' }, 'המסע שלך עד עכשיו'),
     h('div', { class: 'hs' }, stat(String(list.length), 'שיחות אישיות מתחילת השנה', BRAND.blue), stat(String(deep), 'שיחות בעומק אישי', BRAND.purple),
-      talk !== null ? stat(`${talk}%`, 'מהזמן התלמידים דיברו', BRAND.turq) : null, stat(String(myReports.length), 'שבועות שנשלחו', BRAND.sky)));
+      talk !== null ? stat(`${talk}%`, 'מהזמן התלמידים דיברו', BRAND.turq) : null, stat(String(myReports.length), 'שבועות שנשלחו', BRAND.sky)),
+    beforeStart() ? null : h('a', { class: 'ypchip', href: '#/me', onclick: (ev) => { ev.preventDefault(); go('/me'); } }, svgSpan(STAR_SVG), h('b', { class: 'num' }, `${scoreBoard().pts} נקודות`), h('span', null, 'ללוח השנה שלי ←')));
   const klass = h('section', { class: 'esec rise' }, h('h3', { class: 'sh' }, 'הכיתה שלי', kids ? link('/mapping', 'לכל הכיתה', 'shl') : null),
     h('div', { class: 'panel' }, kids
       ? [h('div', { class: 'mini', 'aria-hidden': 'true' }, map.students.slice(0, 40).map((s) => h('i', { style: `background:${ROUND_LOOK[roundOf(s)].c}` }))),
@@ -1817,6 +1900,7 @@ function eduWeek(week, opts = {}) {
     if (c.kinds.includes('deep')) { c.kinds = [...new Set(c.kinds.map((k) => (k === 'deep' ? 'other' : k)))]; c.kindOther = c.kindOther || 'שיחת עומק'; }
     c.axisOther = c.axisOther || ''; c.kindOther = c.kindOther || ''; c.note = c.note || '';
   });
+  if (!practice && !existing && !saved && holidayOf(week)) draft.noneReason = 'holiday';
   const F = { step: 'count', ci: 0, sending: false, err: '' };
   let t = null;
   const persist = () => { if (!practice) lsSet(dkey, JSON.stringify(draft)); };
