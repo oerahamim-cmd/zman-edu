@@ -1294,3 +1294,11 @@ body:not(.has-bn) .printbar { bottom: 10px; }
 /* תזכורת: שעה מדויקת שכותבים לבד */
 .owntime { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14.5px; color: var(--ink2); }
 .owntime .input { width: auto; min-width: 120px; padding: 9px 12px; border-radius: 999px; background: #fff; }
+
+/* הרשמה לסמינר (דף הפתיחה ודף הקוד) */
+.seminar { background: #fff; border: 2px solid var(--lead); border-radius: 24px; overflow: hidden; box-shadow: 0 6px 22px rgba(0, 70, 255, .12); display: flex; flex-direction: column; margin-bottom: 14px; }
+.sem-media { display: block; width: 100%; height: auto; max-height: 300px; object-fit: contain; background: var(--page); }
+.sem-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; }
+.sem-tag { align-self: flex-start; background: var(--violet); color: #fff; border-radius: 999px; padding: 3px 12px; font: 700 13px/1.4 var(--font); }
+.seminar h2 { font-size: 22px; line-height: 1.15; color: var(--lead); }
+.seminar p { font-size: 15.5px; }

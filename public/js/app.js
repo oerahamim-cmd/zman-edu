@@ -427,6 +427,17 @@ const link = (to, text, cls = 'btn') => h('a', { class: cls, href: '#' + to, onc
    בית
    ===================================================================== */
 
+// הרשמה לסמינר: מופיעה לפני הכניסה (דף הפתיחה ודף הקוד), לכל מי שנכנסת לאפליקציה
+function seminarBanner() {
+  return h('section', { class: 'seminar rise', 'aria-label': 'הרשמה לסמינר' },
+    h('video', { class: 'sem-media', src: 'assets/seminar/seminar.mp4', autoplay: true, loop: true, muted: true, playsinline: true, preload: 'auto', 'aria-hidden': 'true' }),
+    h('div', { class: 'sem-body' },
+      h('span', { class: 'sem-tag' }, 'סמינר'),
+      h('h2', null, 'הרשמה לסמינר'),
+      h('p', null, 'מוזמנות להירשם לסמינר של זמן לחינוך. ההרשמה נעשית באתר נפרד.'),
+      h('a', { class: 'cta', href: 'https://zman-seminar.netlify.app/', target: '_blank', rel: 'noopener' }, 'להרשמה לסמינר')));
+}
+
 // דף הפתיחה למי שעוד לא נכנסה: מה יש בפנים, וכפתור כניסה גדול
 function viewLanding() {
   const back = !!lsGet(RETURN_KEY);
@@ -463,7 +474,7 @@ function viewLanding() {
     h('div', { class: 'llogos' }, h('img', { class: 'l-hotam', src: 'assets/logo/hotam-logo.png', alt: 'חותם' }), h('span', { class: 'sep', 'aria-hidden': 'true' }),
       h('img', { class: 'l-ort', src: 'assets/logo/ort-logo.png', alt: 'רשת אורט' }), h('span', { class: 'sep', 'aria-hidden': 'true' }),
       h('img', { class: 'l-zman', src: 'assets/logo/zman-logo.svg', alt: 'זמן לחינוך' })),
-    hero, feats, peek, privacy,
+    seminarBanner(), hero, feats, peek, privacy,
     h('button', { class: 'linkbtn gstaff', type: 'button', onclick: () => go('/lead') }, 'מובילה או מנהלת התכנית? כניסת צוות'),
     h('p', { class: 'footer-note' }, 'זמן לחינוך · חותם ורשת אורט'));
 }
@@ -1074,6 +1085,7 @@ function viewEnter(mode, next = '/me') {
     add(root, [
       h('div', { class: 'gtop' }, h('button', { class: 'gback', type: 'button', 'aria-label': 'חזרה לדף הפתיחה', onclick: () => go('/') }, ic('chev', { size: 22, tone: 'blue' })),
         h('img', { src: 'assets/logo/zman-logo.svg', alt: 'זמן לחינוך' })),
+      seminarBanner(),
       h('section', { class: 'ghead rise' + (staffTab ? ' staff' : '') }, h('span', { class: 'blob b1' }), h('span', { class: 'blob b2' }),
         h('span', { class: 'gbadge' }, ic(look[0], { size: 50, tone: 'white' })), h('h2', null, look[1]), h('p', null, look[2])),
       tabs, h('section', { class: 'gcard rise' }, form), switcher]);
