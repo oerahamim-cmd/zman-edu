@@ -435,7 +435,8 @@ function seminarBanner() {
       h('span', { class: 'sem-tag' }, 'סמינר'),
       h('h2', null, 'הרשמה לסמינר'),
       h('p', null, 'מוזמנות להירשם לסמינר של זמן לחינוך. ההרשמה נעשית באתר נפרד.'),
-      h('a', { class: 'cta', href: 'https://zman-seminar.netlify.app/', target: '_blank', rel: 'noopener' }, 'להרשמה לסמינר')));
+      h('a', { class: 'cta', href: 'https://zman-seminar.netlify.app/', target: '_blank', rel: 'noopener' }, 'להרשמה לסמינר'),
+      h('button', { class: 'linkbtn sem-skip', type: 'button', onclick: () => { enterPick = 'back'; go('/enter'); } }, 'כבר נרשמתי, כניסה לאפליקציה')));
 }
 
 // דף הפתיחה למי שעוד לא נכנסה: מה יש בפנים, וכפתור כניסה גדול

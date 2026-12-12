@@ -1302,3 +1302,4 @@ body:not(.has-bn) .printbar { bottom: 10px; }
 .sem-tag { align-self: flex-start; background: var(--violet); color: #fff; border-radius: 999px; padding: 3px 12px; font: 700 13px/1.4 var(--font); }
 .seminar h2 { font-size: 22px; line-height: 1.15; color: var(--lead); }
 .seminar p { font-size: 15.5px; }
+.sem-skip { align-self: center; font-size: 15px; }
